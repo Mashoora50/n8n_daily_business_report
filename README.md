@@ -37,5 +37,4 @@ This project uses n8n to automate daily business performance reporting.
 ## Project Status
 Learning project – continuously improving.
 
-## Author
-[Your Name]
+
