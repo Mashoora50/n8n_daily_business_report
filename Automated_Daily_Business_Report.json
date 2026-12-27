@@ -1,0 +1,142 @@
+{
+  "name": "Automated_Daily_Business_Report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "5242523c-eed9-44d1-91a4-dcffa651925c",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1xniAuK6iII9buhZuenL1-k-0iANtzcKUvpLchUducds",
+          "mode": "list",
+          "cachedResultName": "Daily_Sales_Analysis",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1xniAuK6iII9buhZuenL1-k-0iANtzcKUvpLchUducds/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "sales_data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1xniAuK6iII9buhZuenL1-k-0iANtzcKUvpLchUducds/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        0
+      ],
+      "id": "742a77c3-53fb-4ce3-971b-7434b0da9555",
+      "name": "Get row(s) in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "eswngVhrAbRRcrwr",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Get all sales records from Google Sheets\nconst rows = $input.all().map(item => item.json);\n\n// UAE timezone\nconst timezone = 'Asia/Dubai';\n\n// Get today's date in UAE\nconst parts = new Intl.DateTimeFormat('en-CA', {\n  timeZone: timezone,\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit'\n}).formatToParts(new Date());\n\nconst dateParts = {};\nfor (const p of parts) {\n  dateParts[p.type] = p.value;\n}\n\n// Calculate reporting dates\nconst today = new Date(Date.UTC(\n  Number(dateParts.year),\n  Number(dateParts.month) - 1,\n  Number(dateParts.day)\n));\n\nfunction getDateOffset(offset) {\n  const d = new Date(today);\n  d.setUTCDate(d.getUTCDate() + offset);\n  return d.toISOString().slice(0, 10);\n}\n\nconst reportDate = '2026-12-25';\nconst comparisonDate = '2026-12-24';\n// Validate and clean data\nconst validRows = rows.filter(row => {\n  return (\n    row.Order_ID &&\n    row.Date &&\n    String(row.Date).slice(0, 10).match(/^\\d{4}-\\d{2}-\\d{2}$/) &&\n    Number(row.Quantity) > 0 &&\n    Number(row.Unit_Price) >= 0 &&\n    Number(row.Unit_Cost) >= 0 &&\n    Number.isFinite(Number(row.Quantity)) &&\n    Number.isFinite(Number(row.Unit_Price)) &&\n    Number.isFinite(Number(row.Unit_Cost))\n  );\n});\n\n// Calculate KPIs for a particular date\nfunction calculateKPIs(date) {\n  const dailyRows = validRows.filter(\n    row => String(row.Date).slice(0, 10) === date\n  );\n\n  const revenue = dailyRows.reduce(\n    (sum, row) =>\n      sum + Number(row.Quantity) * Number(row.Unit_Price),\n    0\n  );\n\n  const cost = dailyRows.reduce(\n    (sum, row) =>\n      sum + Number(row.Quantity) * Number(row.Unit_Cost),\n    0\n  );\n\n  const profit = revenue - cost;\n\n  const orders = new Set(\n    dailyRows.map(row => String(row.Order_ID))\n  ).size;\n\n  return {\n    revenue,\n    cost,\n    profit,\n    orders,\n    averageOrderValue: orders ? revenue / orders : 0,\n    profitMargin: revenue ? (profit / revenue) * 100 : 0\n  };\n}\n\n// Analyze yesterday and the previous day\nconst current = calculateKPIs(reportDate);\nconst previous = calculateKPIs(comparisonDate);\n\n// Calculate revenue growth\nconst revenueGrowth = previous.revenue\n  ? ((current.revenue - previous.revenue) /\n      previous.revenue) * 100\n  : null;\n\n// Format AED currency\nconst money = value =>\n  new Intl.NumberFormat('en-AE', {\n    style: 'currency',\n    currency: 'AED'\n  }).format(value);\n\n// Build report\nconst reportHtml = `\n<h2>Daily Business Performance Report</h2>\n\n<p><b>Reporting date:</b> ${reportDate}</p>\n\n<h3>Yesterday's Performance</h3>\n\n<table border=\"1\" cellpadding=\"8\" cellspacing=\"0\">\n<tr><th>Metric</th><th>Result</th></tr>\n<tr><td>Total Revenue</td><td>${money(current.revenue)}</td></tr>\n<tr><td>Total Cost</td><td>${money(current.cost)}</td></tr>\n<tr><td>Total Profit</td><td>${money(current.profit)}</td></tr>\n<tr><td>Total Orders</td><td>${current.orders}</td></tr>\n<tr><td>Average Order Value</td><td>${money(current.averageOrderValue)}</td></tr>\n<tr><td>Profit Margin</td><td>${current.profitMargin.toFixed(2)}%</td></tr>\n</table>\n\n<h3>Comparison with ${comparisonDate}</h3>\n\n<p><b>Previous Day Revenue:</b>\n${money(previous.revenue)}</p>\n\n<p><b>Revenue Growth:</b>\n${revenueGrowth === null\n  ? 'Not available'\n  : revenueGrowth.toFixed(2) + '%'}</p>\n\n<p><b>Invalid records excluded:</b>\n${rows.length - validRows.length}</p>\n\n<p>Report automatically generated by n8n.</p>\n`;\n\nconst reportText = `\nDAILY BUSINESS PERFORMANCE REPORT\nReporting date: ${reportDate}\n\nRevenue: ${money(current.revenue)}\nCost: ${money(current.cost)}\nProfit: ${money(current.profit)}\nOrders: ${current.orders}\nAverage Order Value: ${money(current.averageOrderValue)}\nProfit Margin: ${current.profitMargin.toFixed(2)}%\n\nPrevious day revenue: ${money(previous.revenue)}\nRevenue growth: ${\n  revenueGrowth === null\n    ? 'Not available'\n    : revenueGrowth.toFixed(2) + '%'\n}\n\nInvalid records excluded: ${rows.length - validRows.length}\n`;\n\nreturn [{\n  json: {\n    reportDate,\n    comparisonDate,\n    reportHtml,\n    reportText,\n    ...current,\n    revenueGrowth\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "ca4bb737-8523-4fd9-80d4-fd9cca4ce5b8",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "sendTo": "mashoora452@gmail.com",
+        "subject": "Daily Business Performance Report",
+        "message": "={{$json.reportHtml}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.3,
+      "position": [
+        672,
+        0
+      ],
+      "id": "f3fac2e2-d046-4aea-bfc2-ab5ced77aace",
+      "name": "Send a message",
+      "webhookId": "3a33fbbe-db17-46a5-b4a1-2c09a3869220",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "jr6Xl1RsgESd4wsl",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "c7c20c78-669c-4e55-89ab-3ae5ba1cea96",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a617decd6b417fb682dbdbc1fa753e934d1c046a226b337e454955d230e23af2"
+  },
+  "nodeGroups": [],
+  "id": "cBGuF9U9vjL7NGZc",
+  "tags": []
+}
